@@ -34,7 +34,7 @@ def save_cache(cache: Dict[str, str]):
         pass
 
 def get_file_hash(file_path: str) -> str:
-    hasher = hashlib.md5()
+    hasher = hashlib.sha256()
     try:
         with open(file_path, "rb") as f:
             hasher.update(f.read())
@@ -204,6 +204,8 @@ def main():
     parser.add_argument("--sarif", action="store_true", help="Output SARIF for GitHub Security")
     parser.add_argument("--workers", type=int, default=4, help="Number of concurrent threads")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be at least 1")
 
     target_dir = args.directory
     if not os.path.isdir(target_dir):
@@ -213,7 +215,6 @@ def main():
     if not args.json and not args.sarif:
         console.print(f"\n[bold cyan]🔍 LangFix v1.3.0 | Analyzing {target_dir} (Threads: {args.workers})...[/bold cyan]\n")
 
-    cache = load_cache() if not args.fix else {}
     new_cache = {}
     files_to_scan = []
     
@@ -232,10 +233,9 @@ def main():
                 file_hash = get_file_hash(filepath)
                 new_cache[filepath] = file_hash
                 
-                if filepath in cache and cache[filepath] == file_hash and not args.fix:
-                    if not args.json and not args.sarif:
-                        console.print(f"[dim]⏩ Skipping {filepath} (Cached)[/dim]")
-                    continue
+                # Always analyze every discovered file. The fingerprint cache is
+                # metadata only until cached result serialization exists; skipping
+                # here would make project totals incomplete.
                 files_to_scan.append(filepath)
 
     results = []
