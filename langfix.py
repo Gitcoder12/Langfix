@@ -220,7 +220,7 @@ def main():
     
     supported_extensions = {ext for rules in LANGUAGE_RULES.values() for ext in rules['extensions']}
     ignore_dirs = [".git", "venv", "__pycache__", "node_modules", ".github"]
-    ignore_files = ["langfix.py", "test_langfix.py"]
+    ignore_files = ["langfix.py", "test_langfix.py", CACHE_FILE]
 
     for root, dirs, files in os.walk(target_dir):
         dirs[:] = [d for d in dirs if d not in ignore_dirs]
