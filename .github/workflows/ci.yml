@@ -20,7 +20,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Run unit tests
-        run: python -m unittest -v test_langfix.py test_demo.py
+        run: python -m unittest -v test_langfix.py test_demo.py test_scan_completeness.py
       - name: Run messy-code demo
         run: python demo.py
       - name: Compile Python modules
