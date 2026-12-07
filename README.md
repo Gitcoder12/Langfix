@@ -2,6 +2,21 @@
 
 LangFix is an early-stage, multi-language source inspection CLI with conservative repair proposals. It combines extension/signature-based language detection, available syntax validators, heuristic findings, Python complexity/documentation checks, and terminal/JSON/SARIF reports.
 
+## Read this project
+
+| Chapter | What you'll find |
+|---|---|
+| [01 · Quick start](#quick-demo) | Run the demo and its tests |
+| [02 · Capabilities](#current-capabilities) | Languages, detection, validation, reports |
+| [03 · Install & use](#requirements) | Requirements, installation and CLI commands |
+| [04 · Library interface](#library-api) | Use the repair API safely |
+| [05 · Safety & scoring](#safety-model) | Write protections, scoring and limitations |
+| [06 · Development](#development) | Local development checks |
+| [07 · Comparisons & research](#comparison-with-existing-open-source-projects) | Positioning and evidence boundaries |
+| [08 · License](#license) | License terms |
+
+---
+
 > **Scope:** LangFix is not a compiler, complete SAST platform, or security audit. Heuristic checks can produce false positives and miss real issues. Review findings and proposed diffs before acting.
 
 ## Quick demo
@@ -137,6 +152,12 @@ Make validator availability explicit per language, retain exact tool versions an
 
 ---
 
-## Repository navigation
+## Source map
 
-[Alphabetical file index](FILE_INDEX.md)
+- `langfix.py` — CLI orchestration and terminal/JSON/SARIF reporting
+- `lang_registry.py` — language and extension registry
+- `detector.py` — language detection
+- `fixer.py` — validation and conservative repair proposals
+- `tests` — automated behaviour checks
+
+The file-level inventory is retained separately in [FILE_INDEX.md](FILE_INDEX.md); this README is the chapter guide.
