@@ -279,6 +279,7 @@ def main():
             )
         console.print(report)
 
+        project_color = "red" if avg_score < 40 else "yellow" if avg_score < 70 else "blue" if avg_score < 100 else "green"
         changed = sum(bool(item.get("fix", {}).get("changed")) for item in results)
         summary = Table.grid(padding=(0, 2))
         summary.add_column(style="bold")
