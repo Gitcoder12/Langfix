@@ -10,6 +10,8 @@ from typing import List, Tuple, Dict, Any
 from concurrent.futures import ThreadPoolExecutor
 from rich.console import Console
 from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
 from radon.complexity import cc_visit
 from lang_registry import LANGUAGE_RULES, language_for_extension
 from fixer import fix_file, validate_code
@@ -260,18 +262,37 @@ def main():
         print(json.dumps({"average_score": avg_score, "vibe": project_vibe, "files": results}, indent=2))
         
     elif file_count > 0:
-        for result in results:
-            color = "green" if result["vibe"] == "AWESOME" else "red" if result["vibe"] == "FAIL" else "blue" if result["vibe"] == "GOOD" else "yellow"
-            console.print(f"[bold]{result['file']}[/bold]")
-            console.print(f"  - Score: [{color}]{result['score']}/100 ({result['vibe']})[/{color}]")
-            console.print(f"  - Note: {result['note']}\n")
-            if result.get("fix", {}).get("changed"):
-                console.print("[bold cyan]Unified fix diff:[/bold cyan]")
-                console.print(result["fix"]["diff"])
+        report = Table(title="LangFix scan results", expand=True, show_lines=True)
+        report.add_column("File", ratio=3, overflow="fold")
+        report.add_column("Score", justify="right", no_wrap=True, width=9)
+        report.add_column("Status", no_wrap=True, width=10)
+        report.add_column("Finding / notes", ratio=4, overflow="fold")
 
-        project_color = "red" if avg_score < 40 else "yellow" if avg_score < 70 else "blue" if avg_score < 100 else "green"
-        panel = Panel(f"Project Average: [{project_color}]{avg_score}/100 ({project_vibe})[/{project_color}]", title="🏁 Final Vibe Check", expand=False)
-        console.print(panel)
+        for result in sorted(results, key=lambda item: (item["vibe"] != "FAIL", item["file"].casefold())):
+            vibe = result["vibe"]
+            color = "green" if vibe == "AWESOME" else "red" if vibe in {"FAIL", "ERROR"} else "blue" if vibe == "GOOD" else "yellow"
+            report.add_row(
+                Text(str(result["file"])),
+                f'{result["score"]}/100',
+                Text(vibe, style=f"bold {color}"),
+                Text(str(result["note"])),
+            )
+        console.print(report)
+
+        changed = sum(bool(item.get("fix", {}).get("changed")) for item in results)
+        summary = Table.grid(padding=(0, 2))
+        summary.add_column(style="bold")
+        summary.add_column()
+        summary.add_row("Files analysed", str(file_count))
+        summary.add_row("Average score", f"{avg_score}/100")
+        summary.add_row("Project status", Text(project_vibe, style=f"bold {project_color}"))
+        summary.add_row("Repairs applied", str(changed))
+        console.print(Panel(summary, title="Scan summary", expand=False, padding=(1, 2)))
+
+        for result in results:
+            diff = result.get("fix", {}).get("diff")
+            if diff:
+                console.print(Panel(Text(diff), title=f"Repair diff · {result['file']}", expand=False))
 
     save_cache(new_cache)
 
