@@ -100,7 +100,7 @@ applied = fix_file("example.py", apply=True)
 
 Per-file scores are heuristic prioritization signals, not calibrated measurements of code quality or security. Security checks use regex patterns rather than taint analysis. Complexity and docstring analysis currently apply only to Python. Syntax validation and formatter support differ by language and installed tools.
 
-The scanner caches file hashes in .langfix_cache.json. Use a fresh scan when validating scanner changes. It excludes .git, venv, __pycache__, node_modules, and .github.
+The scanner stores hash-and-result cache entries in an isolated temporary directory keyed by the target directory, so routine scans do not dirty the repository. Cached results are restored into JSON/SARIF reports and still contribute to project scores. Use `--cache-file PATH` to choose an explicit cache location or `--fix` to bypass the cache. Empty or unsupported-only projects are reported as `SKIPPED`, not as a zero-score failure. The scanner excludes .git, venv, __pycache__, node_modules, and .github.
 
 ## Development
 
