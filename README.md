@@ -73,6 +73,33 @@ Generate a SARIF report:
 python langfix.py ./src --sarif
 ~~~
 
+## Reusable GitHub Actions workflow
+
+Repositories can call the shared advisory workflow without replacing their existing CI. The workflow installs a pinned LangFix revision, runs without `--fix`, and uploads JSON and SARIF reports as a 14-day artifact.
+
+Add a caller workflow such as `.github/workflows/langfix.yml`:
+
+~~~yaml
+name: LangFix Advisory
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  langfix:
+    uses: Gitcoder12/Langfix/.github/workflows/langfix-reusable.yml@318b61bfce3da284005e202e696cdc21dcbd3e41
+    permissions:
+      contents: read
+~~~
+
+The reusable workflow and scanner revisions are pinned independently. Update those commit references only after reviewing and testing a new LangFix release. The scan is advisory: it does not modify source files, upload source code, or replace project-specific tests and security review.
+
 ## Library API
 
 The library defaults to preview-only behavior:
