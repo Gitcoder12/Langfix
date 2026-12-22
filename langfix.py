@@ -6,6 +6,7 @@ import subprocess
 import argparse
 import json
 import hashlib
+import tempfile
 from typing import List, Tuple, Dict, Any
 from concurrent.futures import ThreadPoolExecutor
 from rich.console import Console
@@ -15,22 +16,27 @@ from lang_registry import LANGUAGE_RULES, language_for_extension
 from fixer import fix_file, validate_code
 
 console = Console()
-CACHE_FILE = ".langfix_cache.json"
+CACHE_VERSION = 2
 
-def load_cache() -> Dict[str, str]:
-    if os.path.exists(CACHE_FILE):
+def load_cache(cache_file: str) -> Dict[str, Any]:
+    if os.path.exists(cache_file):
         try:
-            with open(CACHE_FILE, "r") as f:
-                return json.load(f)
-        except Exception:
-            return {}
+            with open(cache_file, "r", encoding="utf-8") as cache_stream:
+                payload = json.load(cache_stream)
+            if payload.get("version") == CACHE_VERSION and isinstance(payload.get("files"), dict):
+                return payload["files"]
+        except (OSError, ValueError, AttributeError):
+            pass
     return {}
 
-def save_cache(cache: Dict[str, str]):
+def save_cache(cache_file: str, cache: Dict[str, Any]):
     try:
-        with open(CACHE_FILE, "w") as f:
-            json.dump(cache, f)
-    except Exception:
+        os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+        temporary_file = cache_file + ".tmp"
+        with open(temporary_file, "w", encoding="utf-8") as cache_stream:
+            json.dump({"version": CACHE_VERSION, "files": cache}, cache_stream, indent=2)
+        os.replace(temporary_file, cache_file)
+    except OSError:
         pass
 
 def get_file_hash(file_path: str) -> str:
@@ -203,6 +209,7 @@ def main():
     parser.add_argument("--json", action="store_true", help="Output results as JSON")
     parser.add_argument("--sarif", action="store_true", help="Output SARIF for GitHub Security")
     parser.add_argument("--workers", type=int, default=4, help="Number of concurrent threads")
+    parser.add_argument("--cache-file", help="Optional cache path (defaults to an isolated temporary cache per target directory)")
     args = parser.parse_args()
 
     target_dir = args.directory
@@ -213,9 +220,13 @@ def main():
     if not args.json and not args.sarif:
         console.print(f"\n[bold cyan]🔍 LangFix v1.3.0 | Analyzing {target_dir} (Threads: {args.workers})...[/bold cyan]\n")
 
-    cache = load_cache() if not args.fix else {}
+    target_identity = os.path.realpath(target_dir).encode("utf-8", errors="replace")
+    target_key = hashlib.sha256(target_identity).hexdigest()
+    cache_file = args.cache_file or os.path.join(tempfile.gettempdir(), "langfix-cache", f"{target_key}.json")
+    cache = load_cache(cache_file) if not args.fix else {}
     new_cache = {}
     files_to_scan = []
+    results = []
     
     supported_extensions = {ext for rules in LANGUAGE_RULES.values() for ext in rules['extensions']}
     ignore_dirs = [".git", "venv", "__pycache__", "node_modules", ".github"]
@@ -230,24 +241,33 @@ def main():
             
             if ext in supported_extensions:
                 file_hash = get_file_hash(filepath)
-                new_cache[filepath] = file_hash
-                
-                if filepath in cache and cache[filepath] == file_hash and not args.fix:
+                cached_entry = cache.get(filepath)
+                if (not args.fix and isinstance(cached_entry, dict)
+                        and cached_entry.get("hash") == file_hash
+                        and isinstance(cached_entry.get("result"), dict)):
+                    cached_result = dict(cached_entry["result"])
+                    cached_result["cached"] = True
+                    results.append(cached_result)
+                    new_cache[filepath] = cached_entry
                     if not args.json and not args.sarif:
-                        console.print(f"[dim]⏩ Skipping {filepath} (Cached)[/dim]")
+                        console.print(f"[dim]⏩ Restored {filepath} (cached result)[/dim]")
                     continue
                 files_to_scan.append(filepath)
 
-    results = []
-    with ThreadPoolExecutor(max_workers=args.workers) as executor:
-        futures = [executor.submit(process_single_file, f, args.fix) for f in files_to_scan]
-        for future in futures:
-            results.append(future.result())
+    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as executor:
+        futures = [(filepath, executor.submit(process_single_file, filepath, args.fix)) for filepath in files_to_scan]
+        for filepath, future in futures:
+            result = future.result()
+            results.append(result)
+            if not args.fix:
+                new_cache[filepath] = {"hash": get_file_hash(filepath), "result": result}
 
     total_score = sum(r["score"] for r in results)
     file_count = len(results)
-    avg_score = (total_score // file_count) if file_count > 0 else 0
-    project_vibe = "FAIL" if avg_score < 40 else "POOR" if avg_score < 70 else "GOOD" if avg_score < 100 else "AWESOME"
+    avg_score = (total_score // file_count) if file_count > 0 else None
+    project_vibe = ("SKIPPED" if file_count == 0 else
+                    "FAIL" if avg_score < 40 else "POOR" if avg_score < 70 else
+                    "GOOD" if avg_score < 100 else "AWESOME")
 
     if args.sarif:
         sarif_data = generate_sarif(results)
@@ -257,9 +277,11 @@ def main():
             console.print("[bold green]✅ SARIF report saved to langfix.sarif[/bold green]")
             
     elif args.json:
-        print(json.dumps({"average_score": avg_score, "vibe": project_vibe, "files": results}, indent=2))
+        print(json.dumps({"status": "skipped" if file_count == 0 else "completed", "average_score": avg_score, "vibe": project_vibe, "files_scanned": file_count, "files": results}, indent=2))
         
-    elif file_count > 0:
+    elif file_count == 0:
+        console.print("[yellow]LangFix skipped: no supported source files were found.[/yellow]")
+    else:
         for result in results:
             color = "green" if result["vibe"] == "AWESOME" else "red" if result["vibe"] == "FAIL" else "blue" if result["vibe"] == "GOOD" else "yellow"
             console.print(f"[bold]{result['file']}[/bold]")
@@ -273,7 +295,8 @@ def main():
         panel = Panel(f"Project Average: [{project_color}]{avg_score}/100 ({project_vibe})[/{project_color}]", title="🏁 Final Vibe Check", expand=False)
         console.print(panel)
 
-    save_cache(new_cache)
+    if not args.fix:
+        save_cache(cache_file, new_cache)
 
 if __name__ == "__main__":
     main()
