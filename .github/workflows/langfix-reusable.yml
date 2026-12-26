@@ -35,12 +35,19 @@ jobs:
       - name: Generate JSON report (advisory)
         id: json-report
         continue-on-error: true
-        run: langfix . --json > langfix-report.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/langfix-reports"
+          langfix . --json > "$RUNNER_TEMP/langfix-reports/langfix-report.json"
 
       - name: Generate SARIF report (advisory)
         id: sarif-report
         continue-on-error: true
-        run: langfix . --sarif
+        run: |
+          mkdir -p "$RUNNER_TEMP/langfix-reports"
+          langfix . --sarif
+          if [ -f langfix.sarif ]; then
+            mv langfix.sarif "$RUNNER_TEMP/langfix-reports/langfix.sarif"
+          fi
 
       - name: Upload LangFix reports
         if: always()
@@ -48,7 +55,7 @@ jobs:
         with:
           name: langfix-reports
           path: |
-            langfix-report.json
-            langfix.sarif
+            ${{ runner.temp }}/langfix-reports/langfix-report.json
+            ${{ runner.temp }}/langfix-reports/langfix.sarif
           if-no-files-found: warn
           retention-days: 14
